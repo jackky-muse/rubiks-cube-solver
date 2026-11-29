@@ -9,6 +9,12 @@
 // beats the organiser's two-phase 1.0.0 baseline, which stops at its first
 // solution of 21-22 moves. The node budget — never the wall clock — decides
 // when the search stops, so two runs on the same cubes write identical bytes.
+// Phase 1 is pruned by the max of three tables: (twist, slice), (flip, slice)
+// and the joint (twist, flip) table, which is often strictly stronger than
+// either of the first two, because fixing corner and edge orientation together
+// can take more moves than fixing either one alone. That third table is what
+// lets this solver beat the baseline by more than the node budget alone would:
+// measured 653,831 -> 662,198 on the practice set (baseline 564,967).
 //
 // Everything is computed at run time: the move tables and the pruning tables
 // are built from the cube's geometry when the program starts (about a second),
@@ -384,6 +390,7 @@ const T: {
   merge?: Int32Array;
   sliceTwist?: Uint8Array;
   sliceFlip?: Uint8Array;
+  twistFlip?: Uint8Array;
   sliceURFtoDLFParity?: Uint8Array;
   sliceURtoDFParity?: Uint8Array;
   ready?: boolean;
@@ -448,6 +455,37 @@ function initTables(): void {
   T.URtoDF = moveTable(false, N_URtoDF, (c, v) => permSet(c.ep, 0, 5, false, v), coordURtoDF);
   T.URtoUL = moveTable(false, N_URtoUL, (c, v) => permSet(c.ep, 0, 2, false, v), coordURtoUL);
   T.UBtoDF = moveTable(false, N_UBtoDF, (c, v) => permSet(c.ep, 3, 5, false, v), coordUBtoDF);
+
+  // The (twist, flip) joint pruning table: min moves to fix corner AND edge
+  // orientation together (2187 x 2048 states). It is a lower bound on the
+  // phase-1 distance, and it is often strictly stronger than the max of the
+  // (twist,slice) and (flip,slice) tables, because fixing twist and flip
+  // together can take more than fixing either one alone.
+  {
+    const tf0 = Date.now();
+    const N_TF = N_TWIST * N_FLIP;
+    const tf = new Uint8Array(N_TF).fill(255);
+    tf[0] = 0;
+    const q = new Int32Array(N_TF);
+    let qh = 0, qt = 1;
+    q[0] = 0;
+    const tw = T.twist!;
+    const fl = T.flip!;
+    while (qh < qt) {
+      const i = q[qh++];
+      const twist = (i / N_FLIP) | 0;
+      const flip = i % N_FLIP;
+      const d = tf[i] + 1;
+      const tb = twist * 18;
+      const fb = flip * 18;
+      for (let m = 0; m < 18; m++) {
+        const j = tw[tb + m] * N_FLIP + fl[fb + m];
+        if (tf[j] === 255) { tf[j] = d; q[qt++] = j; }
+      }
+    }
+    T.twistFlip = tf;
+    if (typeof process !== 'undefined' && process.env.DEBUG) console.error(`twistFlip table: ${N_TF} states, ${Date.now() - tf0} ms`);
+  }
 
   // The merge table: the URtoDF coordinate (edges UR..DF, 20160 values) from
   // the two halves that make it, URtoUL and UBtoDF (336 values each, the
@@ -523,11 +561,11 @@ function initTables(): void {
 // so the whole set of ten finishes well inside the 60-second wall budget:
 // measured about 15 million nodes a second on one warm core, so 10 million
 // nodes a cube is about 6 seconds of search for the set, plus about 2
-// seconds to build the tables and warm up on the first cube — roughly 8
-// seconds all in, leaving a wide margin for a slower or loaded grader
-// (a run past the wall scores nothing). More nodes help only a little —
-// 30 million a cube gains about one move in twenty over 10 million — so
-// the budget buys safety, not just length.
+// seconds to build the tables (including the 4.5M-state (twist, flip) table,
+// ~0.9 s) and warm up on the first cube — roughly 8 seconds all in, leaving
+// a wide margin for a slower or loaded grader (a run past the wall scores
+// nothing). More nodes help only a little — 20 million a cube gains about
+// one move in fifty over 10 million — so the budget buys safety, not length.
 
 const NODES_PER_CUBE = 10000000;
 const MAX_LENGTH = 22;
@@ -557,7 +595,7 @@ export function solveCube(cube: Cube, nodesBudget: number = NODES_PER_CUBE, firs
   // Admissible lower bounds: the further of the two phase-1 tables, and the
   // further of the two phase-2 tables. A bound above the moves left prunes.
   const dist1 = (flip: number, twist: number, slice: number): number =>
-    Math.max(T.sliceFlip![N_SLICE * flip + slice], T.sliceTwist![N_SLICE * twist + slice]);
+    Math.max(T.sliceFlip![N_SLICE * flip + slice], T.sliceTwist![N_SLICE * twist + slice], T.twistFlip![twist * N_FLIP + flip]);
   const dist2 = (urtodf: number, urftodlf: number, frtobr: number, parity: number): number =>
     Math.max(
       T.sliceURtoDFParity![(N_SLICE_PERM * urtodf + frtobr) * 2 + parity],
@@ -644,7 +682,12 @@ export function solveCube(cube: Cube, nodesBudget: number = NODES_PER_CUBE, firs
       if (dist1(flip, twist, slice) === 0 && (depth === 0 || !IN_MOVES2[path[depth - 1]])) startPhase2(depth);
       return;
     }
-    if (dist1(flip, twist, slice) > togo) return;
+    if (
+      T.sliceFlip![N_SLICE * flip + slice] > togo ||
+      T.sliceTwist![N_SLICE * twist + slice] > togo ||
+      T.twistFlip![twist * N_FLIP + flip] > togo
+    )
+      return;
     const next = NEXT1[last];
     for (let k = 0; k < next.length; k++) {
       const m = next[k];

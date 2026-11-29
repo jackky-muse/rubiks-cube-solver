@@ -84,8 +84,8 @@ and is specific about what it does and how it was measured.
 - Score per cube: solved → `200 + 800 × min(1, par/moves)²`, where
   `par = scramble length − 2`; unsolved → 0. Total = 1000 × mean.
   The baseline (two-phase 1.0.0, first solution only) scores **564,967**
-  on the practice set (21–22 moves). This solver scores **653,831**
-  (16–21 moves, mean 19.7) — a +15.7% margin, measured with the kit's
+  on the practice set (21–22 moves). This solver scores **662,198**
+  (16–21 moves, mean 19.5) — a +17.2% margin, measured with the kit's
   own scorer.
 - The score is quadratic in `par/moves`, so each move saved is worth
   more than the last; the budget was spent on finding shorter solutions,
@@ -93,10 +93,44 @@ and is specific about what it does and how it was measured.
 - The final set is drawn after the deadline from a drand round nobody can
   know in advance, so the practice score is only a proxy. The solver was
   therefore also tested on 20 freshly drawn random scrambles of the same
-  kind: 20/20 solved, mean 19.7 moves — the same as on the practice set.
+  kind: 20/20 solved, mean 19.5 moves (estimated score 679,306) — the
+  same as on the practice set.
 - No timing heat and no practice floor apply to this bounty (no
   `harness.timing.staged` in its config), so speed only matters for the
   60-second wall budget; the entry uses ~8 s of it.
+
+## Improvement round (v2, 2026-11-29, before the Dec 2 deadline)
+
+Jacky asked whether a better solution was possible before entries close.
+What was measured, honestly:
+
+- **Raising the node budget barely helps.** 10M nodes/cube → 653,831;
+  12M and 15M → the same 653,831; 20M → 658,015 (+4,184) but ~12 s
+  here, too risky on a slower grader. The budget curve is flat because
+  the search is not budget-limited in the useful sense — it is
+  limited by how it spends its nodes.
+- **Where the nodes actually go (measured):** 98% of the budget is spent
+  in the phase-1 DFS enumerating subgroup states (~5,500 nodes per state
+  found); phase 2 is under 2%. So reordering phase-2 attempts cannot help
+  much — the bottleneck is enumerating phase-1 states cheaply.
+- **What worked: a joint (twist, flip) pruning table.** Phase 1 was
+  pruned by the max of (twist, slice) and (flip, slice). Adding the
+  joint (twist, flip) table — 4,478,976 states, built by BFS in ~0.9 s
+  at run time — prunes the phase-1 DFS harder, so the same node budget
+  enumerates more states and finds shorter solutions: 653,831 →
+  **662,198** on the practice set (mean 19.7 → 19.5), and 668,490 →
+  **679,306** on 20 fresh scrambles, so it generalises. The extra table
+  lookup is short-circuited (skipped when the other two bounds already
+  prune), so the run stays at ~8 s.
+- **What did not help:** higher budgets (above), and phase-2
+  reordering (phase 2 is 2% of nodes). The (twist, flip) table is the
+  strongest pairwise bound available; a triple table would be billions
+  of states and is out of reach, so this is close to the practical
+  ceiling for two-phase here.
+- **Safety:** the v2 run is ~8 s on this machine (baseline version
+  ~7.5 s), and ~26 s with a CPU hog halving the available CPU — well
+  inside the 60 s wall budget. Determinism re-verified (two runs
+  byte-identical) and the kit scorer re-run (662,198, 10/10 answered).
 - `model_call` does not apply to this program/v1 bounty (waived), and
   there is no screenshot requirement. The binding checks are the repo
   ones (public, created after open, MIT, `main.ts` at root,

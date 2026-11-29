@@ -16,7 +16,11 @@ Kociemba's two-phase algorithm, implemented from scratch:
 - **Phase 1** drives the cube into the subgroup `<U, D, R2, F2, L2, B2>`
   (corners and edges oriented, the four middle-slice edges back in the
   slice), guided by pruning tables over the twist, flip and slice
-  coordinates.
+  coordinates — including a joint (twist, flip) table, which is often
+  strictly stronger than the twist and flip tables alone, because fixing
+  corner and edge orientation together can take more moves than fixing
+  either one alone. That third table is what lifts the score from
+  653,831 (without it) to 662,198.
 - **Phase 2** finishes inside that subgroup, guided by pruning tables over
   the corner and edge permutations, the slice order and the parity.
 - The organiser's baseline stops at its **first** solution (21–22 moves).
@@ -39,14 +43,15 @@ with the kit's own scorer:
 
 | | this solver | organiser baseline (two-phase 1.0.0) |
 |---|---|---|
-| Score (of 1,000,000) | **653,831** | 564,967 |
-| Moves per cube | 16, 21, 20, 21, 19, 20, 20, 19, 20, 21 (mean 19.7) | 21, 22, 22, 22, 22, 22, 22, 22, 22, 21 (mean 21.8) |
+| Score (of 1,000,000) | **662,198** | 564,967 |
+| Moves per cube | 16, 20, 20, 21, 19, 20, 20, 19, 20, 20 (mean 19.5) | 21, 22, 22, 22, 22, 22, 22, 22, 22, 21 (mean 21.8) |
 | Cubes solved | 10 / 10 | 10 / 10 |
 | Total time | ~8 s | ~2.4 s |
 
 On 20 freshly drawn random scrambles of the same kind (16–18 moves, no
-cancelling neighbours) it solves 20/20 with a mean of 19.7 moves, so the
-practice result is not a fluke of those ten cubes.
+cancelling neighbours) it solves 20/20 with a mean of 19.5 moves
+(estimated score 679,306), so the practice result is not a fluke of
+those ten cubes — the improvement generalises.
 
 ## Run it
 
