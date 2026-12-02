@@ -567,7 +567,7 @@ function initTables(): void {
 // nothing). More nodes help only a little — 20 million a cube gains about
 // one move in fifty over 10 million — so the budget buys safety, not length.
 
-const NODES_PER_CUBE = 10000000;
+const NODES_PER_CUBE = 20000000;
 const MAX_LENGTH = 22;
 
 export interface SolveResult {
